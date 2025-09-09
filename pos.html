@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>POS System</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 min-h-screen">
+
+  <!-- 🔹 Login Screen -->
+  <div id="loginScreen" class="flex items-center justify-center min-h-screen">
+    <div class="bg-white shadow-lg rounded-xl p-8 w-full max-w-md">
+      <h1 class="text-2xl font-bold text-center mb-6">POS Login</h1>
+      <input id="loginUser" type="text" placeholder="Username" class="w-full border p-2 mb-3 rounded">
+      <input id="loginPass" type="password" placeholder="Password" class="w-full border p-2 mb-3 rounded">
+      <button onclick="doLogin()" class="w-full bg-teal-600 text-white py-2 rounded">Login</button>
+      <p id="loginMsg" class="text-red-600 text-center mt-3"></p>
+    </div>
+  </div>
+
+  <!-- 🔹 Header -->
+  <div id="header" class="hidden bg-white shadow p-4 flex justify-between items-center">
+    <p class="font-semibold">Logged in as: <span id="userName" class="text-gray-700"></span> (<span id="userRole"></span>)</p>
+    <button onclick="logout()" class="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded">⎋ Logout</button>
+  </div>
+
+  <!-- 🔹 Dashboard -->
+  <div id="dashboard" class="hidden p-8">
+    <h1 class="text-2xl font-bold text-center mb-8">Dashboard</h1>
+    <div id="dashboardBtns" class="grid grid-cols-2 md:grid-cols-3 gap-6 max-w-5xl mx-auto text-center"></div>
+  </div>
+
+  <!-- 🔹 Inventory (Add Order) -->
+  <div id="inventory" class="hidden p-6">
+    <button onclick="backToDashboard()" class="text-blue-600 mb-4">← Back</button>
+    <h1 class="text-2xl font-bold text-center mb-6">Add Order</h1>
+    <div id="productList" class="grid grid-cols-2 md:grid-cols-3 gap-4"></div>
+    <div id="cartFooter" class="hidden fixed bottom-0 left-0 right-0 bg-white border-t p-4 flex justify-between items-center">
+      <p id="cartInfo">0 items - ৳0</p>
+      <button onclick="openCheckout()" class="bg-green-600 text-white px-4 py-2 rounded">Proceed →</button>
+    </div>
+  </div>
+
+  <!-- 🔹 Checkout -->
+  <div id="checkout" class="hidden p-6">
+    <h1 class="text-2xl font-bold text-center mb-6">Checkout</h1>
+
+    <div id="stage-cart">
+      <div id="cartItems" class="space-y-4"></div>
+      <button onclick="gotoStage('shipping')" class="mt-4 w-full bg-green-600 text-white py-2 rounded">Next: Shipping</button>
+    </div>
+
+    <div id="stage-shipping" class="hidden">
+      <h2 class="font-bold mb-2">Shipping Info</h2>
+      <input id="shipName" type="text" placeholder="Customer Name" class="w-full border p-2 mb-2">
+      <input id="shipPhone" type="text" placeholder="Phone Number" class="w-full border p-2 mb-2">
+      <textarea id="shipAddress" placeholder="Address" class="w-full border p-2 mb-2"></textarea>
+      <input id="shipCharge" type="number" value="80" class="w-full border p-2 mb-2" oninput="updateSummary()">
+      <button onclick="gotoStage('payment')" class="mt-4 w-full bg-green-600 text-white py-2 rounded">Next: Payment</button>
+    </div>
+
+    <div id="stage-payment" class="hidden">
+      <h2 class="font-bold mb-2">Payment</h2>
+      <input id="advance" type="number" placeholder="Advance" class="w-full border p-2 mb-2" oninput="updateSummary()">
+      <input id="discount" type="number" placeholder="Discount" class="w-full border p-2 mb-2" oninput="updateSummary()">
+      <textarea id="orderNote" placeholder="Order Note" class="w-full border p-2 mb-2"></textarea>
+
+      <div id="summary" class="bg-white shadow rounded p-4 mb-4"></div>
+
+      <button onclick="submitOrder()" class="w-full bg-green-700 text-white py-2 rounded">Submit Order ✅</button>
+    </div>
+  </div>
+
+  <!-- 🔹 All Sales -->
+  <div id="allSales" class="hidden p-6">
+    <button onclick="backToDashboard()" class="text-blue-600 mb-4">← Back</button>
+    <h1 class="text-2xl font-bold text-center mb-6">All Sales</h1>
+    <div id="salesList" class="space-y-4"></div>
+  </div>
+
+  <!-- 🔹 Variation Modal -->
+  <div id="variationModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex justify-center items-center">
+    <div class="bg-white p-6 rounded shadow max-w-sm w-full">
+      <h2 class="font-bold mb-2">Enter Model/Variation</h2>
+      <input id="variationInput" type="text" placeholder="Model / Variation" class="w-full border p-2 mb-4">
+      <button onclick="confirmVariation()" class="w-full bg-green-600 text-white py-2 rounded">Add</button>
+    </div>
+  </div>
+
+  <script>
+    const API_URL = "https://script.google.com/macros/s/AKfycbzIyvKGtggcxJCbwPNBtkzyk9tQjiewlJ0aUeSnomhP0NHQ-13lPqcTdzc8pOet4Ys07Q/exec"; // তোমার Apps Script URL বসাও
+    let products = [], cart = [], pendingProduct = null;
+    let currentUser = null;
+
+    /* 🔹 Login */
+    async function doLogin() {
+      const user = document.getElementById("loginUser").value;
+      const pass = document.getElementById("loginPass").value;
+      const res = await fetch(`${API_URL}?action=loginUser&username=${encodeURIComponent(user)}&password=${encodeURIComponent(pass)}`);
+      const data = await res.json();
+
+      if (data.success) {
+        currentUser = data;
+        document.getElementById("loginScreen").classList.add("hidden");
+        document.getElementById("header").classList.remove("hidden");
+        document.getElementById("dashboard").classList.remove("hidden");
+        document.getElementById("userName").innerText = data.username;
+        document.getElementById("userRole").innerText = data.role;
+        renderDashboard(data.role);
+      } else {
+        document.getElementById("loginMsg").innerText = data.message;
+      }
+    }
+
+    function logout() {
+      currentUser = null;
+      location.reload();
+    }
+
+    /* 🔹 Dashboard buttons (role based) */
+    function renderDashboard(role) {
+      const container = document.getElementById("dashboardBtns");
+      container.innerHTML = "";
+
+      // Add Order
+      container.innerHTML += card("➕", "Add Order", "openInventory()");
+
+      // All Sales (Admin + Moderator)
+      if (role === "Admin" || role === "Moderator") {
+        container.innerHTML += card("📊", "All Sales", "openAllSales()");
+      }
+
+      // Warehouse (Only Admin)
+      if (role === "Admin") {
+        container.innerHTML += card("🏠", "Warehouse");
+        container.innerHTML += card("⚙️", "Admin Panel");
+      }
+
+      // FraudSpy
+      container.innerHTML += card("🛡", "FraudSpy");
+
+      // Check Advance
+      container.innerHTML += card("💵", "Check Advance");
+
+      // My Report
+      container.innerHTML += card("📑", "My Report", "", true);
+    }
+
+    function card(icon, label, onclick = "", full = false) {
+      return `
+        <div onclick="${onclick}" class="cursor-pointer bg-white hover:shadow-lg transition rounded-xl p-6 flex flex-col items-center ${full ? "col-span-2 md:col-span-3" : ""}">
+          <div class="text-4xl text-teal-600 mb-2">${icon}</div>
+          <p class="font-semibold">${label}</p>
+        </div>`;
+    }
+
+    /* 🔹 Inventory */
+    async function openInventory() {
+      document.getElementById("dashboard").classList.add("hidden");
+      document.getElementById("inventory").classList.remove("hidden");
+      const res = await fetch(API_URL + "?action=getProducts");
+      const data = await res.json();
+      products = data.products;
+      renderProducts();
+    }
+    function backToDashboard() {
+      document.querySelectorAll("#inventory,#checkout,#allSales").forEach(el => el.classList.add("hidden"));
+      document.getElementById("dashboard").classList.remove("hidden");
+    }
+
+    function renderProducts() {
+      const list = document.getElementById("productList");
+      list.innerHTML = "";
+      products.forEach(p => {
+        list.innerHTML += `
+          <div class="bg-white shadow rounded p-3 text-center">
+            <img src="${p.ImageURL}" class="w-24 h-24 object-cover mx-auto mb-2 rounded border">
+            <p class="font-bold">${p.SKU}</p>
+            <p>${p.Category}</p>
+            <p class="text-green-600 font-semibold">৳${p.Price}</p>
+            <button onclick="askVariation('${p.SKU}')" class="mt-2 bg-green-600 text-white px-3 py-1 rounded">Add</button>
+          </div>`;
+      });
+    }
+
+    function askVariation(sku) {
+      pendingProduct = products.find(p => p.SKU === sku);
+      document.getElementById("variationModal").classList.remove("hidden");
+    }
+    function confirmVariation() {
+      const variation = document.getElementById("variationInput").value;
+      if (!pendingProduct) return;
+      cart.push({ ...pendingProduct, qty: 1, Variation: variation });
+      document.getElementById("variationModal").classList.add("hidden");
+      document.getElementById("variationInput").value = "";
+      updateCartFooter();
+    }
+
+    function updateCartFooter() {
+      let total = cart.reduce((sum, i) => sum + i.qty * i.Price, 0);
+      document.getElementById("cartFooter").classList.remove("hidden");
+      document.getElementById("cartInfo").textContent = `${cart.length} items - ৳${total}`;
+    }
+
+    /* 🔹 Checkout */
+    function openCheckout() {
+      document.getElementById("inventory").classList.add("hidden");
+      document.getElementById("checkout").classList.remove("hidden");
+      renderCart();
+      updateSummary();
+    }
+    function renderCart() {
+      const list = document.getElementById("cartItems");
+      list.innerHTML = "";
+      cart.forEach((c, i) => {
+        list.innerHTML += `
+          <div class="flex justify-between items-center bg-white p-3 shadow rounded">
+            <div class="flex gap-3 items-center">
+              <img src="${c.ImageURL}" class="w-16 h-16 rounded border">
+              <div>
+                <p class="font-bold">${c.SKU} (${c.Variation || "No Model"})</p>
+                <p class="text-sm text-gray-600">৳${c.Price} × ${c.qty}</p>
+              </div>
+            </div>
+            <div class="flex gap-2 items-center">
+              <button onclick="changeQty(${i},-1)" class="px-2 border">-</button>
+              <span>${c.qty}</span>
+              <button onclick="changeQty(${i},1)" class="px-2 border">+</button>
+            </div>
+          </div>`;
+      });
+      updateSummary();
+    }
+    function changeQty(i, delta) {
+      cart[i].qty += delta;
+      if (cart[i].qty <= 0) cart.splice(i, 1);
+      renderCart();
+      updateCartFooter();
+    }
+
+    function gotoStage(stage) {
+      ["cart","shipping","payment"].forEach(s => document.getElementById("stage-"+s).classList.add("hidden"));
+      document.getElementById("stage-"+stage).classList.remove("hidden");
+      if (stage === "payment") updateSummary();
+    }
+
+    function updateSummary() {
+      let total = cart.reduce((sum, i) => sum + i.qty * i.Price, 0);
+      let delivery = parseInt(document.getElementById("shipCharge").value || 0);
+      let advance = parseInt(document.getElementById("advance").value || 0);
+      let discount = parseInt(document.getElementById("discount").value || 0);
+      let subtotal = total + delivery;
+      let net = subtotal - advance - discount;
+      document.getElementById("summary").innerHTML = `
+        <p>Total Products: ৳${total}</p>
+        <p>Delivery: ৳${delivery}</p>
+        <p>Subtotal: ৳${subtotal}</p>
+        <p>Advance: ৳${advance}</p>
+        <p>Discount: ৳${discount}</p>
+        <p class="font-bold text-green-600">Net Payable: ৳${net}</p>`;
+    }
+
+    async function submitOrder() {
+      const payload = {
+        customerName: document.getElementById("shipName").value,
+        phone: document.getElementById("shipPhone").value,
+        address: document.getElementById("shipAddress").value,
+        delivery: document.getElementById("shipCharge").value,
+        advance: document.getElementById("advance").value,
+        discount: document.getElementById("discount").value,
+        orderNote: document.getElementById("orderNote").value,
+        submittedBy: currentUser?.username || "System",
+        items: cart
+      };
+      const res = await fetch(API_URL + "?action=submitOrder&payload=" + encodeURIComponent(JSON.stringify(payload)));
+      const data = await res.json();
+      if (data.success) {
+        alert("✅ Order Submitted!");
+        location.reload();
+      } else {
+        alert("❌ " + data.message);
+      }
+    }
+
+    /* 🔹 All Sales */
+    async function openAllSales() {
+      document.getElementById("dashboard").classList.add("hidden");
+      document.getElementById("allSales").classList.remove("hidden");
+      const res = await fetch(API_URL + "?action=getOrders");
+      const data = await res.json();
+      const list = document.getElementById("salesList");
+      list.innerHTML = "";
+      data.orders.forEach(o => {
+        list.innerHTML += `
+          <div class="bg-white p-4 shadow rounded">
+            <p><b>${o.invoice}</b> - ${o.customer} (${o.phone})</p>
+            <p>Subtotal: ৳${o.subtotal}, Due: ৳${o.due}</p>
+            <p>Status: ${o.status}, Submitted By: ${o.submittedBy}</p>
+          </div>`;
+      });
+    }
+  </script>
+</body>
+</html>
